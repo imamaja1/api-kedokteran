@@ -261,6 +261,7 @@
                         <button onclick="setMethodFilter('GET')" class="method-chip px-1.5 py-0.5 rounded font-label-badge text-[10px] text-blue-400 bg-blue-500/10 hover:bg-blue-500/20 font-bold" data-method="GET">GET</button>
                         <button onclick="setMethodFilter('POST')" class="method-chip px-1.5 py-0.5 rounded font-label-badge text-[10px] text-tertiary bg-tertiary/10 hover:bg-tertiary/20 font-bold" data-method="POST">POST</button>
                         <button onclick="setMethodFilter('PUT')" class="method-chip px-1.5 py-0.5 rounded font-label-badge text-[10px] text-amber-400 bg-amber-400/10 hover:bg-amber-400/20 font-bold" data-method="PUT">PUT</button>
+                        <button onclick="setMethodFilter('PATCH')" class="method-chip px-1.5 py-0.5 rounded font-label-badge text-[10px] text-purple-400 bg-purple-500/10 hover:bg-purple-500/20 font-bold" data-method="PATCH">PATCH</button>
                         <button onclick="setMethodFilter('DELETE')" class="method-chip px-1.5 py-0.5 rounded font-label-badge text-[10px] text-red-400 bg-red-400/10 hover:bg-red-400/20 font-bold" data-method="DELETE">DEL</button>
                     </div>
                 </div>
@@ -295,17 +296,37 @@
 
                     @php
                         $detectRoleGroup = function ($section) {
-                            $title = strtolower($section->title ?? '');
+                            $title = strtolower(trim($section->title ?? ''));
                             $firstUrl = strtolower($section->endpoints->first()?->url ?? '');
+
                             if (str_contains($title, 'kaprodi') || str_contains($firstUrl, '/kaprodi')) {
                                 return 'Kaprodi';
                             }
-                            if (str_contains($title, 'mahasiswa') || str_starts_with($firstUrl, '/api/mhs') || str_contains($firstUrl, '/auth/mhs')) {
+                            if (
+                                str_starts_with($title, 'staff')
+                                || str_starts_with($title, 'auth - staff')
+                                || str_starts_with($firstUrl, '/api/staff')
+                                || str_contains($firstUrl, '/auth/staff')
+                            ) {
+                                return 'Staff';
+                            }
+                            if (
+                                str_starts_with($title, 'mahasiswa')
+                                || str_starts_with($title, 'auth - mahasiswa')
+                                || str_starts_with($firstUrl, '/api/mhs')
+                                || str_contains($firstUrl, '/auth/mhs')
+                            ) {
                                 return 'Mahasiswa';
                             }
-                            if (str_contains($title, 'dosen') || str_starts_with($firstUrl, '/api/dosen') || str_contains($firstUrl, '/auth/dosen')) {
+                            if (
+                                str_starts_with($title, 'dosen')
+                                || str_starts_with($title, 'auth - dosen')
+                                || str_starts_with($firstUrl, '/api/dosen')
+                                || str_contains($firstUrl, '/auth/dosen')
+                            ) {
                                 return 'Dosen';
                             }
+
                             return 'Staff';
                         };
 
