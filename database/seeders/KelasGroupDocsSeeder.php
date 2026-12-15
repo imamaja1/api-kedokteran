@@ -21,7 +21,7 @@ class KelasGroupDocsSeeder extends Seeder
         $endpoints = [
             [
                 'title'       => 'Daftar Node Asesmen Aktif (ON) Kelas',
-                'description' => 'Mengambil semua node asesmen dari template kelas (level 1, 2, atau 3) yang berstatus ON/aktif, lengkap dengan status gerbang asesmen (aktif/non-aktif) dan ringkasan group yang sudah dibuat.',
+                'description' => 'Mengambil semua node asesmen dari template kelas (level 1, 2, atau 3) yang berstatus ON/aktif (`is_active: true`), lengkap dengan status gerbang asesmen (`aktif`, `non-aktif`, atau `belum_dibuat`) beserta panduan endpoint prasyarat (`POST /api/staff/assessment/templates` & `POST /api/staff/assessment/dosen`) dan ringkasan group yang sudah dibuat.',
                 'method'      => 'GET',
                 'url'         => '/api/staff/kelas-group/active-nodes',
                 'headers'     => "Accept: application/json\nCookie: laravel-session",
@@ -108,7 +108,7 @@ class KelasGroupDocsSeeder extends Seeder
             ],
             [
                 'title'       => 'Buat Group Baru pada Node Aktif',
-                'description' => 'Membuat group baru di bawah node yang ON, menugaskan dosen pengampu, dan memasukkan mahasiswa anggota group. Hanya diizinkan jika status asesmen kelas adalah AKTIF.',
+                'description' => 'Membuat group baru di bawah node yang ON, menugaskan dosen pengampu aktif, dan memasukkan mahasiswa anggota group. Prasyarat wajib: template aktif sudah dibuat (`POST /api/staff/assessment/templates`) dan assessment dosen kelas sudah dibuat & berstatus aktif (`POST /api/staff/assessment/dosen`). Mengembalikan HTTP 422 terstruktur jika prasyarat atau validasi gagal: `ASSESSMENT_TEMPLATE_NOT_FOUND`, `ASSESSMENT_DOSEN_NOT_CREATED`, `ASSESSMENT_DOSEN_INACTIVE`, `NODE_NOT_FOUND`, `NODE_INACTIVE`, `DOSEN_INACTIVE`, atau `MAHASISWA_ALREADY_IN_GROUP`.',
                 'method'      => 'POST',
                 'url'         => '/api/staff/kelas-group',
                 'headers'     => "Content-Type: application/json\nAccept: application/json\nCookie: laravel-session",
@@ -133,7 +133,7 @@ class KelasGroupDocsSeeder extends Seeder
             ],
             [
                 'title'       => 'Perbarui Group, Dosen, atau Mahasiswa',
-                'description' => 'Mengubah nama group, mengganti dosen pengampu, atau memperbarui susunan mahasiswa anggota group pada node tersebut.',
+                'description' => 'Mengubah nama group (unik per kelas & node), mengganti dosen pengampu aktif, atau memperbarui susunan mahasiswa anggota group pada node yang ON. Memerlukan assessment dosen aktif (`POST /api/staff/assessment/dosen`) dan mengembalikan HTTP 422 (`ASSESSMENT_TEMPLATE_NOT_FOUND`, `ASSESSMENT_DOSEN_NOT_CREATED`, `ASSESSMENT_DOSEN_INACTIVE`, `NODE_NOT_FOUND`, `NODE_INACTIVE`, `DOSEN_INACTIVE`, `MAHASISWA_ALREADY_IN_GROUP`) jika tidak memenuhi.',
                 'method'      => 'PUT',
                 'url'         => '/api/staff/kelas-group',
                 'headers'     => "Content-Type: application/json\nAccept: application/json\nCookie: laravel-session",
@@ -166,7 +166,7 @@ class KelasGroupDocsSeeder extends Seeder
             ],
             [
                 'title'       => 'Salin Group Antar Node',
-                'description' => 'Menyalin seluruh komposisi group dan anggota mahasiswa dari satu node ke node lain pada kelas yang sama (menghemat waktu input manual admin).',
+                'description' => 'Menyalin seluruh komposisi group dan anggota mahasiswa dari satu node ke node tujuan berbeda yang berstatus ON pada kelas yang sama (menghemat waktu input manual admin). Memerlukan assessment dosen aktif (`POST /api/staff/assessment/dosen`) dan mengembalikan HTTP 422 jika `from_node_key` sama dengan `to_node_key`, assessment belum aktif, atau node tujuan tidak ditemukan/non-aktif (`NODE_NOT_FOUND`, `NODE_INACTIVE`).',
                 'method'      => 'POST',
                 'url'         => '/api/staff/kelas-group/copy',
                 'headers'     => "Content-Type: application/json\nAccept: application/json\nCookie: laravel-session",
