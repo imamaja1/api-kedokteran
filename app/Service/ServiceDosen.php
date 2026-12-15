@@ -9,6 +9,10 @@ use Illuminate\Support\Facades\Hash;
 
 class ServiceDosen
 {
+    public function __construct(
+        private readonly ServicePasswordReset $passwordResetService,
+    ) {}
+
     public function getAllDosen(
         ?string $kode_program_studi = null,
         ?string $nama_dosen = null,
@@ -146,6 +150,52 @@ class ServiceDosen
             "data" => [
                 "code" => $dosen->toCode(),
                 "nama_dosen" => $dosen->nama_dosen,
+            ],
+        ]);
+    }
+
+    public function resetPasswordDosen(string $id): JsonResponse
+    {
+        $dosen = Dosen::where("kode_dosen", $id)->first();
+
+        if (!$dosen) {
+            return response()->json(
+                [
+                    "status" => false,
+                    "message" => "Dosen tidak ditemukan",
+                    "data" => null,
+                ],
+                404,
+            );
+        }
+
+        try {
+            $result = $this->passwordResetService->resetPassword(
+                user: $dosen,
+                passwordColumn: "sandi_pengguna",
+                type: "dosen",
+                identifier: (string) ($dosen->alamat_email ?: $dosen->nik ?: $dosen->kode_dosen),
+                nama: (string) $dosen->nama_dosen,
+            );
+        } catch (\Throwable) {
+            return response()->json(
+                [
+                    "status" => false,
+                    "message" => "Gagal mereset password Dosen",
+                    "data" => null,
+                ],
+                500,
+            );
+        }
+
+        return response()->json([
+            "status" => true,
+            "message" => "Password Dosen berhasil direset",
+            "data" => [
+                "code" => $dosen->toCode(),
+                "nama_dosen" => $dosen->nama_dosen,
+                "password_url" => $result["password_url"],
+                "expires_at" => $result["expires_at"],
             ],
         ]);
     }

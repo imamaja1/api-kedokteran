@@ -40,6 +40,10 @@ Route::prefix('api')
         Route::post('/dosen/perwalian/validasi', [PerwalianController::class, 'validasiKrs']);
         Route::post('/dosen/perwalian/revisi', [PerwalianController::class, 'revisi']);
         Route::post('/dosen/perwalian/batal', [PerwalianController::class, 'batalPerwalian']);
+        Route::get('/dosen/perwalian/konsultasi', [PerwalianController::class, 'daftarKonsultasi']);
+        Route::post('/dosen/perwalian/konsultasi', [PerwalianController::class, 'storeKonsultasi']);
+        Route::put('/dosen/perwalian/konsultasi', [PerwalianController::class, 'updateKonsultasi']);
+        Route::delete('/dosen/perwalian/konsultasi', [PerwalianController::class, 'deleteKonsultasi']);
 
         // ─── Penilaian Dosen (6 endpoints) ────────────────────────────────
         Route::prefix('/dosen/penilaian')->group(function () {

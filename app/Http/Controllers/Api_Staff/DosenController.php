@@ -135,6 +135,29 @@ class DosenController extends Controller
         return $this->service->updateDosen($id, $validasi);
     }
 
+    public function resetPassword(Request $request, ?string $code = null): JsonResponse
+    {
+        $code = $code ?? $request->input('code');
+        if (! is_string($code) || trim($code) === '') {
+            return response()->json([
+                'status' => false,
+                'message' => 'Parameter code wajib diisi',
+            ], 422);
+        }
+
+        try {
+            $id = Crypt::decryptString(str_replace(' ', '+', $code));
+        } catch (DecryptException) {
+            return response()->json([
+                'status' => false,
+                'message' => 'Format kode tidak valid',
+                'errors' => 'Invalid encryption format',
+            ], 422);
+        }
+
+        return $this->service->resetPasswordDosen($id);
+    }
+
     public function destroy(Request $request, ?string $code = null): JsonResponse
     {
         $code = $code ?? $request->input('code');

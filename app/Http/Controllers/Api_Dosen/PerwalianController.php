@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\Krs;
 use App\Models\Mahasiswa;
 use App\Models\Perwalian;
+use App\Models\PerwalianKonsultasiKrs;
+use App\Models\TahunAkademik;
 use App\Service\ServiceKRS;
 use App\Service\ServicePerwalian;
 use Illuminate\Http\JsonResponse;
@@ -150,6 +152,112 @@ class PerwalianController extends Controller
 
         return $this->servicePerwalian->batalPerwalian(
             $perwalian->kode_perwalian,
+            $this->getKodeDosen()
+        );
+    }
+
+    public function daftarKonsultasi(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'code_mahasiswa' => 'nullable|string',
+            'code_tahun_akademik' => 'nullable|string',
+        ]);
+
+        $nim = null;
+        if (! empty($validated['code_mahasiswa'])) {
+            $mahasiswa = Mahasiswa::findByCode($validated['code_mahasiswa']);
+            if (! $mahasiswa) {
+                return response()->json(['status' => false, 'message' => 'Mahasiswa tidak ditemukan.'], 404);
+            }
+            $nim = $mahasiswa->nim;
+        }
+
+        $kodeTahunAkademik = null;
+        if (! empty($validated['code_tahun_akademik'])) {
+            $ta = TahunAkademik::findByCode($validated['code_tahun_akademik']);
+            if (! $ta) {
+                return response()->json(['status' => false, 'message' => 'Tahun akademik tidak ditemukan.'], 404);
+            }
+            $kodeTahunAkademik = $ta->kode_tahun_akademik;
+        }
+
+        return $this->servicePerwalian->getKonsultasiKrs(
+            $this->getKodeDosen(),
+            $nim,
+            $kodeTahunAkademik
+        );
+    }
+
+    public function storeKonsultasi(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'code_mahasiswa' => 'required|string',
+            'code_tahun_akademik' => 'nullable|string',
+            'semester' => 'nullable|integer|min:1|max:14',
+            'tanggal_konsultasi' => 'nullable|date',
+            'topik' => 'nullable|string|max:255',
+            'catatan' => 'required|string|max:2000',
+        ]);
+
+        $mahasiswa = Mahasiswa::findByCode($validated['code_mahasiswa']);
+        if (! $mahasiswa) {
+            return response()->json(['status' => false, 'message' => 'Mahasiswa tidak ditemukan.'], 404);
+        }
+
+        $kodeTahunAkademik = null;
+        if (! empty($validated['code_tahun_akademik'])) {
+            $ta = TahunAkademik::findByCode($validated['code_tahun_akademik']);
+            if (! $ta) {
+                return response()->json(['status' => false, 'message' => 'Tahun akademik tidak ditemukan.'], 404);
+            }
+            $kodeTahunAkademik = $ta->kode_tahun_akademik;
+        }
+
+        return $this->servicePerwalian->storeKonsultasiKrs([
+            'nim' => $mahasiswa->nim,
+            'kode_dosen' => $this->getKodeDosen(),
+            'kode_tahun_akademik' => $kodeTahunAkademik,
+            'semester' => $validated['semester'] ?? null,
+            'tanggal_konsultasi' => $validated['tanggal_konsultasi'] ?? null,
+            'topik' => $validated['topik'] ?? null,
+            'catatan' => $validated['catatan'],
+        ]);
+    }
+
+    public function updateKonsultasi(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'code_konsultasi' => 'required|string',
+            'tanggal_konsultasi' => 'nullable|date',
+            'topik' => 'nullable|string|max:255',
+            'catatan' => 'nullable|string|max:2000',
+        ]);
+
+        $konsultasi = PerwalianKonsultasiKrs::findByCode($validated['code_konsultasi']);
+        if (! $konsultasi) {
+            return response()->json(['status' => false, 'message' => 'Catatan konsultasi KRS tidak ditemukan.'], 404);
+        }
+
+        return $this->servicePerwalian->updateKonsultasiKrs(
+            $konsultasi->kode_konsultasi_krs,
+            $this->getKodeDosen(),
+            $validated
+        );
+    }
+
+    public function deleteKonsultasi(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'code_konsultasi' => 'required|string',
+        ]);
+
+        $konsultasi = PerwalianKonsultasiKrs::findByCode($validated['code_konsultasi']);
+        if (! $konsultasi) {
+            return response()->json(['status' => false, 'message' => 'Catatan konsultasi KRS tidak ditemukan.'], 404);
+        }
+
+        return $this->servicePerwalian->deleteKonsultasiKrs(
+            $konsultasi->kode_konsultasi_krs,
             $this->getKodeDosen()
         );
     }

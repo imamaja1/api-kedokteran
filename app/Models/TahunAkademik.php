@@ -15,7 +15,7 @@ class TahunAkademik extends Model
         'tahun_akademik', 'semester', 'tanggal_mulai', 'tanggal_berakhir',
         'tanggal_buka_krs', 'tanggal_tutup_krs',
         'tanggal_buka_penilaian', 'tanggal_tutup_penilaian',
-        'status', 'status_kpat', 'kode_pengguna', 'kode_institusi',
+        'status', 'status_kpat', 'status_kuisioner', 'kode_pengguna', 'kode_institusi',
     ];
 
     protected $casts = [
@@ -39,6 +39,11 @@ class TahunAkademik extends Model
         return $this->tanggal_buka_krs && $this->tanggal_tutup_krs
             && $now->gte($this->tanggal_buka_krs->copy()->startOfDay())
             && $now->lte($this->tanggal_tutup_krs->copy()->endOfDay());
+    }
+
+    public function isKuisionerActive(): bool
+    {
+        return $this->status === 'A' && $this->status_kuisioner === 'A';
     }
 
     public function krs()

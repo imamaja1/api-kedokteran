@@ -41,9 +41,9 @@ function staffDelete($path)
     return actingAsStaff()->deleteJson($path);
 }
 
-function staffPatch($path)
+function staffPatch($path, $data = [])
 {
-    return actingAsStaff()->patchJson($path);
+    return actingAsStaff()->patchJson($path, $data);
 }
 
 // ─── Unauthenticated Access ─────────────────────────────────────────────────
@@ -933,4 +933,194 @@ test('unknown staff endpoint returns 404', function () {
             'status' => false,
             'error' => 'NOT_FOUND',
         ]);
+});
+
+// ─── STAFF RESET PASSWORD (DOSEN & MAHASISWA + ONE-TIME URL) ─────────────────
+
+test('staff password reset endpoints require authentication and staff role', function () {
+    test()->patchJson('/api/staff/master-data/dosen/reset-password', ['code' => 'x'])
+        ->assertStatus(401);
+    test()->patchJson('/api/staff/master-data/mahasiswa/reset-password', ['code' => 'x'])
+        ->assertStatus(401);
+    test()->getJson('/api/staff/reset-password/'.str_repeat('a', 40))
+        ->assertStatus(401);
+
+    $dosen = TestDataHelper::createDosen();
+    $mhs = TestDataHelper::createMahasiswa();
+
+    test()->actingAs($dosen, 'dosen_web')
+        ->patchJson('/api/staff/master-data/dosen/reset-password', ['code' => $dosen->toCode()])
+        ->assertStatus(401);
+    test()->actingAs($mhs, 'mahasiswa_web')
+        ->patchJson('/api/staff/master-data/mahasiswa/reset-password', ['code' => $mhs->toCode()])
+        ->assertStatus(401);
+
+    $nonStaff = (new \App\Models\User())->forceFill([
+        'id' => 999,
+        'name' => 'Non Staff User',
+        'email' => 'nonstaff@test.com',
+        'role' => 'guest',
+    ]);
+
+    test()->actingAs($nonStaff, 'staff_web')
+        ->patchJson('/api/staff/master-data/dosen/reset-password', ['code' => 'x'])
+        ->assertStatus(403);
+    test()->actingAs($nonStaff, 'staff_web')
+        ->getJson('/api/staff/reset-password/'.str_repeat('a', 40))
+        ->assertStatus(403);
+});
+
+test('PATCH /api/staff/master-data/dosen/reset-password generates random password with one-time URL', function () {
+    $dosen = TestDataHelper::createDosen(['alamat_email' => 'dosen.reset@test.com']);
+    $oldHash = $dosen->sandi_pengguna;
+    $tokenRecord = $dosen->createToken('test-token');
+    expect($dosen->tokens()->count())->toBe(1);
+
+    $resetResponse = staffPatch('/api/staff/master-data/dosen/reset-password', [
+        'code' => $dosen->toCode(),
+    ]);
+
+    $resetResponse->assertStatus(200)
+        ->assertJson(['status' => true])
+        ->assertJsonStructure([
+            'data' => ['code', 'nama_dosen', 'password_url', 'expires_at'],
+        ]);
+
+    expect($resetResponse->json('data'))->not->toHaveKey('password');
+
+    $dosen->refresh();
+    expect($dosen->sandi_pengguna)->not->toBe($oldHash)
+        ->and($dosen->tokens()->count())->toBe(0);
+
+    $passwordUrl = parse_url($resetResponse->json('data.password_url'), PHP_URL_PATH);
+
+    // Akses pertama -> 200 & memuat password random
+    $firstView = staffGet($passwordUrl);
+    $firstView->assertStatus(200)
+        ->assertJson([
+            'status' => true,
+            'data' => [
+                'type' => 'dosen',
+                'identifier' => 'dosen.reset@test.com',
+                'nama' => $dosen->nama_dosen,
+            ],
+        ]);
+
+    $newPassword = $firstView->json('data.password');
+    expect($newPassword)->toBeString()->toHaveLength(12)
+        ->and(\Illuminate\Support\Facades\Hash::check($newPassword, $dosen->sandi_pengguna))->toBeTrue();
+
+    // Password baru bisa digunakan untuk login dosen
+    test()->postJson('/api/auth/dosen/login', [
+        'email' => 'dosen.reset@test.com',
+        'password' => $newPassword,
+    ])->assertStatus(200);
+
+    // Akses kedua ke URL yang sama -> 404 Not Found
+    staffGet($passwordUrl)->assertStatus(404)
+        ->assertJson([
+            'status' => false,
+            'error' => 'NOT_FOUND',
+        ]);
+});
+
+test('PATCH /api/staff/master-data/mahasiswa/reset-password generates random password with one-time URL', function () {
+    $mhs = TestDataHelper::createMahasiswa(['nim' => '2023019999']);
+    $oldHash = $mhs->sandi;
+    $mhs->createToken('test-token');
+    expect($mhs->tokens()->count())->toBe(1);
+
+    $resetResponse = staffPatch('/api/staff/master-data/mahasiswa/reset-password', [
+        'code' => $mhs->toCode(),
+    ]);
+
+    $resetResponse->assertStatus(200)
+        ->assertJson([
+            'status' => true,
+            'data' => [
+                'nim' => '2023019999',
+                'nama_mahasiswa' => $mhs->nama_mahasiswa,
+            ],
+        ])
+        ->assertJsonStructure([
+            'data' => ['code', 'nim', 'nama_mahasiswa', 'password_url', 'expires_at'],
+        ]);
+
+    expect($resetResponse->json('data'))->not->toHaveKey('password');
+
+    $mhs->refresh();
+    expect($mhs->sandi)->not->toBe($oldHash)
+        ->and($mhs->tokens()->count())->toBe(0);
+
+    $passwordUrl = parse_url($resetResponse->json('data.password_url'), PHP_URL_PATH);
+
+    // Akses pertama -> 200 & memuat password random
+    $firstView = staffGet($passwordUrl);
+    $firstView->assertStatus(200)
+        ->assertJson([
+            'status' => true,
+            'data' => [
+                'type' => 'mahasiswa',
+                'identifier' => '2023019999',
+                'nama' => $mhs->nama_mahasiswa,
+            ],
+        ]);
+
+    $newPassword = $firstView->json('data.password');
+    expect($newPassword)->toBeString()->toHaveLength(12)
+        ->and(\Illuminate\Support\Facades\Hash::check($newPassword, $mhs->sandi))->toBeTrue();
+
+    // Password baru bisa digunakan untuk login mahasiswa
+    test()->postJson('/api/auth/mhs/login', [
+        'nim' => '2023019999',
+        'password' => $newPassword,
+    ])->assertStatus(200);
+
+    // Akses kedua ke URL yang sama -> 404 Not Found
+    staffGet($passwordUrl)->assertStatus(404)
+        ->assertJson([
+            'status' => false,
+            'error' => 'NOT_FOUND',
+        ]);
+});
+
+test('staff password reset supports path code and handles invalid, missing, soft-deleted, and expired cases', function () {
+    $dosen = TestDataHelper::createDosen();
+    $mhs = TestDataHelper::createMahasiswa(['nim' => '2023018888']);
+
+    // Path parameter support
+    $dosenRes = staffPatch("/api/staff/master-data/dosen/{$dosen->toCode()}/reset-password");
+    $dosenRes->assertStatus(200);
+
+    $mhsRes = staffPatch("/api/staff/master-data/mahasiswa/{$mhs->toCode()}/reset-password");
+    $mhsRes->assertStatus(200);
+
+    // Expired link -> 404
+    $expiredUrl = parse_url($dosenRes->json('data.password_url'), PHP_URL_PATH);
+    test()->travel(16)->minutes();
+    staffGet($expiredUrl)->assertStatus(404);
+
+    // Validation errors -> 422
+    staffPatch('/api/staff/master-data/dosen/reset-password', [])->assertStatus(422);
+    staffPatch('/api/staff/master-data/dosen/reset-password', ['code' => 'invalid-code'])->assertStatus(422);
+    staffPatch('/api/staff/master-data/mahasiswa/reset-password', [])->assertStatus(422);
+    staffPatch('/api/staff/master-data/mahasiswa/reset-password', ['code' => 'invalid-code'])->assertStatus(422);
+
+    // Non-existent & soft-deleted -> 404
+    staffPatch('/api/staff/master-data/dosen/reset-password', [
+        'code' => TestDataHelper::encryptCode(999999),
+    ])->assertStatus(404);
+    staffPatch('/api/staff/master-data/mahasiswa/reset-password', [
+        'code' => TestDataHelper::encryptCode('9999999999'),
+    ])->assertStatus(404);
+
+    $dosen->delete();
+    $mhs->delete();
+
+    staffPatch('/api/staff/master-data/dosen/reset-password', ['code' => $dosen->toCode()])->assertStatus(404);
+    staffPatch('/api/staff/master-data/mahasiswa/reset-password', ['code' => $mhs->toCode()])->assertStatus(404);
+
+    // Random unknown token -> 404
+    staffGet('/api/staff/reset-password/invalid-token')->assertStatus(404);
+    staffGet('/api/staff/reset-password/'.str_repeat('Z', 40))->assertStatus(404);
 });

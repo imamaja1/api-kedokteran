@@ -196,6 +196,28 @@ class MahasiswaController extends Controller
         return $this->service->updateMahasiswa($nim, $validasi);
     }
 
+    public function resetPassword(Request $request, ?string $code = null): JsonResponse
+    {
+        $code = $code ?? $request->input('code');
+        if (! is_string($code) || trim($code) === '') {
+            return response()->json([
+                'status' => false,
+                'message' => 'Parameter code wajib diisi',
+            ], 422);
+        }
+
+        try {
+            $nim = Crypt::decryptString(str_replace(' ', '+', $code));
+        } catch (DecryptException) {
+            return response()->json([
+                'status' => false,
+                'message' => 'Format code tidak valid',
+            ], 422);
+        }
+
+        return $this->service->resetPasswordMahasiswa($nim);
+    }
+
     public function destroy(Request $request, ?string $code = null): JsonResponse
     {
         $code = $code ?? $request->input('code');

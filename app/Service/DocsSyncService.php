@@ -79,6 +79,10 @@ class DocsSyncService
             'Dosen - Assessment Dosen (Multi-level)'    => 31,
             // 4. Kaprodi
             'Kaprodi - Validasi Penilaian & KHS'        => 32,
+            // 5. Tambahan (Kuisioner & Reset Password)
+            'Staff - Kuisioner'                         => 33,
+            'Mahasiswa - Kuisioner'                     => 34,
+            'Staff - Reset Password'                    => 35,
         ];
 
         foreach ($sectionOrderMap as $title => $sortOrder) {
@@ -743,11 +747,17 @@ class DocsSyncService
             }
             return ['endpoint', $lookup['staff_perwalian'], 'data[].code', 'Kode perwalian dari GET /api/staff/akademik/perwalian'];
         }
+        if ($lower === 'code' && str_contains($url, 'master-data/mahasiswa/reset-password')) {
+            return ['endpoint', $lookup['staff_mahasiswa'], 'data[].code', 'Encrypted NIM mahasiswa dari GET /api/staff/master-data/mahasiswa'];
+        }
         if ($lower === 'nim' || $lower === 'code_mahasiswa' || str_ends_with($lower, '.code_mahasiswa') || ($lower === 'code' && (str_contains($url, 'mahasiswa') || str_contains($url, '/akademik/') || str_contains($url, 'assessment/scores') || str_contains($url, 'students/score')))) {
             if ($ep->method === 'POST' && str_contains($url, 'master-data/mahasiswa')) {
                 return ['input', null, null, 'Input NIM baru oleh staff'];
             }
             return ['endpoint', $lookup['staff_mahasiswa'], 'data[].nim', 'NIM / code mahasiswa dari GET /api/staff/master-data/mahasiswa'];
+        }
+        if ($lower === 'token' && str_contains($url, 'reset-password')) {
+            return ['input', null, null, 'Token 40 karakter dari field password_url hasil PATCH reset-password (berlaku 15 menit, 1x akses)'];
         }
         if (in_array($lower, ['token', 'csrf', 'xsrf', 'session'], true)) {
             return ['session', null, null, 'Diisi otomatis oleh cookie session Sanctum'];

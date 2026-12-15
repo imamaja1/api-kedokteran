@@ -17,6 +17,7 @@ use App\Service\DocsSyncService;
 use Database\Seeders\ApiEndpointParameterSeeder;
 use Database\Seeders\JadwalDocsSeeder;
 use Database\Seeders\KelasGroupDocsSeeder;
+use Database\Seeders\StaffPasswordResetDocSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Feature\Helpers\TestDataHelper;
 
@@ -222,4 +223,45 @@ test('admin can sync docs and update endpoint parameters from admin panel', func
     ]);
     $updateRes->assertRedirect(route('admin.endpoints.index'));
     expect(ApiEndpointParameter::where('api_endpoint_id', $ep->id)->where('name', 'sample')->exists())->toBeTrue();
+});
+
+test('staff password reset doc seeder and docs sync preserve accurate parameter mappings', function () {
+    $dosenSec = \App\Models\ApiSection::create(['title' => 'Staff - Master Data (Dosen)', 'sort_order' => 6]);
+    $mhsSec = \App\Models\ApiSection::create(['title' => 'Staff - Master Data (Mahasiswa)', 'sort_order' => 5]);
+
+    $dosenList = ApiEndpoint::create([
+        'api_section_id' => $dosenSec->id,
+        'title' => 'List Dosen',
+        'method' => 'GET',
+        'url' => '/api/staff/master-data/dosen',
+        'sort_order' => 1,
+    ]);
+    $mhsList = ApiEndpoint::create([
+        'api_section_id' => $mhsSec->id,
+        'title' => 'List Mahasiswa',
+        'method' => 'GET',
+        'url' => '/api/staff/master-data/mahasiswa',
+        'sort_order' => 1,
+    ]);
+
+    $this->seed(StaffPasswordResetDocSeeder::class);
+    (new DocsSyncService())->sync();
+
+    $resetDosen = ApiEndpoint::with('parameters')->where('url', '/api/staff/master-data/dosen/reset-password')->firstOrFail();
+    $resetMhs = ApiEndpoint::with('parameters')->where('url', '/api/staff/master-data/mahasiswa/reset-password')->firstOrFail();
+    $viewer = ApiEndpoint::with('parameters')->where('url', '/api/staff/reset-password/{token}')->firstOrFail();
+
+    expect($resetDosen->parameters->firstWhere('name', 'code'))
+        ->source_type->toBe('endpoint')
+        ->source_endpoint_id->toBe($dosenList->id)
+        ->source_field->toBe('data[].code');
+
+    expect($resetMhs->parameters->firstWhere('name', 'code'))
+        ->source_type->toBe('endpoint')
+        ->source_endpoint_id->toBe($mhsList->id)
+        ->source_field->toBe('data[].code');
+
+    expect($viewer->parameters->firstWhere('name', 'token'))
+        ->location->toBe('path')
+        ->source_type->toBe('input');
 });

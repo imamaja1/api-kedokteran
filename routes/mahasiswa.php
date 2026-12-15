@@ -6,6 +6,7 @@ use App\Http\Controllers\Api_Mahasiswa\KurikulumController as ApiMhsKurikulumCon
 use App\Http\Controllers\Api_Mahasiswa\MahasiswaController;
 use App\Http\Controllers\Api_Mahasiswa\PetikanNIlaiController as ApiMhsPetikanNilaiController;
 use App\Http\Controllers\Api_Mahasiswa\JadwalController as ApiMhsJadwalController;
+use App\Http\Controllers\Api_Mahasiswa\KuisionerController as ApiMhsKuisionerController;
 use App\Http\Controllers\Auth\AuthController;
 use Illuminate\Support\Facades\Route;
 
@@ -39,4 +40,10 @@ Route::prefix('api/mhs')
         Route::get('petikan-nilai', [ApiMhsPetikanNilaiController::class, 'petikan_nilai']);
         // jadwal kuliah
         Route::get('jadwal', [ApiMhsJadwalController::class, 'index']);
+        // kuisioner
+        Route::prefix('kuisioner')->group(function () {
+            Route::get('/', [ApiMhsKuisionerController::class, 'index']);
+            Route::get('/detail', [ApiMhsKuisionerController::class, 'detail']);
+            Route::post('/submit', [ApiMhsKuisionerController::class, 'submit']);
+        });
     });

@@ -9,6 +9,10 @@ use Illuminate\Support\Facades\Hash;
 
 class ServiceMahasiswa
 {
+    public function __construct(
+        private readonly ServicePasswordReset $passwordResetService,
+    ) {}
+
     // Kolom yang diselect untuk list view (optimize response size)
     private const LIST_COLUMNS = [
         'nim',
@@ -124,6 +128,38 @@ class ServiceMahasiswa
             'nim' => $mahasiswa->nim,
             'nama_mahasiswa' => $mahasiswa->nama_mahasiswa,
         ], 'Mahasiswa berhasil diperbarui');
+    }
+
+    /**
+     * Reset password mahasiswa secara acak dengan one-time URL
+     */
+    public function resetPasswordMahasiswa(string $nim): JsonResponse
+    {
+        $mahasiswa = Mahasiswa::where('nim', $nim)->first();
+
+        if (! $mahasiswa) {
+            return ApiResponse::notFound('Mahasiswa tidak ditemukan');
+        }
+
+        try {
+            $result = $this->passwordResetService->resetPassword(
+                user: $mahasiswa,
+                passwordColumn: 'sandi',
+                type: 'mahasiswa',
+                identifier: (string) $mahasiswa->nim,
+                nama: (string) $mahasiswa->nama_mahasiswa,
+            );
+        } catch (\Throwable $e) {
+            return ApiResponse::error('Gagal mereset password Mahasiswa: '.$e->getMessage(), 500);
+        }
+
+        return ApiResponse::success([
+            'code' => $mahasiswa->toCode(),
+            'nim' => $mahasiswa->nim,
+            'nama_mahasiswa' => $mahasiswa->nama_mahasiswa,
+            'password_url' => $result['password_url'],
+            'expires_at' => $result['expires_at'],
+        ], 'Password Mahasiswa berhasil direset');
     }
 
     /**

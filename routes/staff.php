@@ -15,6 +15,7 @@ use App\Http\Controllers\Api_Staff\KelasGroupController;
 use App\Http\Controllers\Api_Staff\MahasiswaController;
 use App\Http\Controllers\Api_Staff\MatakuliahController;
 use App\Http\Controllers\Api_Staff\NamaKurikulumController;
+use App\Http\Controllers\Api_Staff\PasswordResetController;
 use App\Http\Controllers\Api_Staff\ProgramStudiController;
 use App\Http\Controllers\Api_Staff\SksRuleController;
 use App\Http\Controllers\Api_Staff\TahunAkademikController;
@@ -22,6 +23,7 @@ use App\Http\Controllers\Api_Staff\RuanganController;
 use App\Http\Controllers\Api_Staff\HariController;
 use App\Http\Controllers\Api_Staff\JadwalKelasController;
 use App\Http\Controllers\Api_Staff\AuditFeederController;
+use App\Http\Controllers\Api_Staff\KuisionerController as StaffKuisionerController;
 use App\Http\Controllers\Auth\AuthController;
 use Illuminate\Support\Facades\Route;
 
@@ -48,6 +50,11 @@ Route::prefix("api/staff")
 
         // Tahun Akademik Active
         Route::get("tahun-akademik/active", [TahunAkademikController::class, "active"]);
+
+        // One-time reset password viewer
+        Route::get("reset-password/{token}", PasswordResetController::class)
+            ->middleware(["throttle:60,1"])
+            ->name("staff.reset-password.show");
 
         // Pembayaran
         Route::prefix("pembayaran")->middleware(["throttle:60,1"])->group(function () {
@@ -197,6 +204,8 @@ Route::prefix("api/staff")
                     Route::get("/trash", [DosenController::class, "trash"]);
                     Route::post("/", [DosenController::class, "store"]);
                     Route::put("/", [DosenController::class, "update"]);
+                    Route::patch("/reset-password", [DosenController::class, "resetPassword"]);
+                    Route::patch("/{code}/reset-password", [DosenController::class, "resetPassword"]);
                     Route::delete("/force", [
                         DosenController::class,
                         "forceDelete",
@@ -276,6 +285,8 @@ Route::prefix("api/staff")
                     Route::get("/trash", [MahasiswaController::class, "trash"]);
                     Route::post("/", [MahasiswaController::class, "store"]);
                     Route::put("/", [MahasiswaController::class, "update"]);
+                    Route::patch("/reset-password", [MahasiswaController::class, "resetPassword"]);
+                    Route::patch("/{code}/reset-password", [MahasiswaController::class, "resetPassword"]);
                     Route::delete("/force", [
                         MahasiswaController::class,
                         "forceDelete",
@@ -475,5 +486,25 @@ Route::prefix("api/staff")
             Route::get("audit/kelas/{code}", [AuditFeederController::class, "auditKelas"]);
             Route::get("pull/mahasiswa/{nim}", [AuditFeederController::class, "pullMahasiswa"]);
             Route::get("audit/mahasiswa/{nim}", [AuditFeederController::class, "auditMahasiswa"]);
+        });
+
+        // ─── Kuisioner ────────────────────────────────────────────────────────
+        Route::prefix("kuisioner")->middleware(["throttle:60,1"])->group(function () {
+            Route::get("periode", [StaffKuisionerController::class, "indexPeriode"]);
+            Route::patch("periode/toggle", [StaffKuisionerController::class, "togglePeriode"]);
+
+            Route::get("kategori", [StaffKuisionerController::class, "indexKategori"]);
+            Route::post("kategori", [StaffKuisionerController::class, "storeKategori"]);
+            Route::put("kategori", [StaffKuisionerController::class, "updateKategori"]);
+            Route::patch("kategori/toggle", [StaffKuisionerController::class, "toggleKategori"]);
+            Route::delete("kategori", [StaffKuisionerController::class, "destroyKategori"]);
+
+            Route::get("pertanyaan", [StaffKuisionerController::class, "indexPertanyaan"]);
+            Route::post("pertanyaan", [StaffKuisionerController::class, "storePertanyaan"]);
+            Route::put("pertanyaan", [StaffKuisionerController::class, "updatePertanyaan"]);
+            Route::patch("pertanyaan/toggle", [StaffKuisionerController::class, "togglePertanyaan"]);
+            Route::delete("pertanyaan", [StaffKuisionerController::class, "destroyPertanyaan"]);
+
+            Route::get("rekap", [StaffKuisionerController::class, "rekap"]);
         });
     });

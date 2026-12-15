@@ -9,12 +9,23 @@ use App\Models\Krs;
 use App\Models\KrsDetail;
 use App\Models\Mahasiswa;
 use App\Models\Perwalian;
+use App\Models\PerwalianKonsultasiKrs;
 use App\Models\PerwalianKrsValidasi;
 use App\Models\TahunAkademik;
 use Illuminate\Http\JsonResponse;
 
 class ServicePerwalian
 {
+    private function isPembimbing(string $nim, int $kodeDosen): bool
+    {
+        return Perwalian::where('nim', $nim)
+            ->where(function ($q) use ($kodeDosen) {
+                $q->where('kode_dosen', $kodeDosen)
+                    ->orWhere('kode_dosen_perwakilan', $kodeDosen);
+            })
+            ->exists();
+    }
+
     private function queryPerwalianByDosenSemester(int $kode_dosen, int $semester): \Illuminate\Support\Collection
     {
         return Perwalian::with(['mahasiswa', 'dosen', 'dosenPerwakilan'])
@@ -488,11 +499,55 @@ class ServicePerwalian
     public function getDaftarPerwalian(int $kode_dosen, int $semester): JsonResponse
     {
         $perwalian = $this->queryPerwalianByDosenSemester($kode_dosen, $semester);
+        $activeTA = TahunAkademik::active()->first();
+        $nims = $perwalian->pluck('nim')->unique()->values();
+
+        $krsByNim = Krs::whereIn('nim', $nims)
+            ->where('semester', $semester)
+            ->when($activeTA, fn ($q) => $q->where('kode_tahun_akademik', $activeTA->kode_tahun_akademik))
+            ->get()
+            ->keyBy('nim');
+
+        $validasiByNim = PerwalianKrsValidasi::whereIn('nim', $nims)
+            ->orderByDesc('kode_perwalian_krs_validasi')
+            ->get()
+            ->unique('nim')
+            ->keyBy('nim');
+
+        $konsultasiCountByNim = $activeTA
+            ? PerwalianKonsultasiKrs::whereIn('nim', $nims)
+                ->where('kode_tahun_akademik', $activeTA->kode_tahun_akademik)
+                ->selectRaw('nim, COUNT(*) as total')
+                ->groupBy('nim')
+                ->pluck('total', 'nim')
+            : collect();
+
+        $items = $perwalian->map(function ($record, $idx) use ($krsByNim, $validasiByNim, $konsultasiCountByNim) {
+            $krs = $krsByNim->get($record->nim);
+            $validasi = $validasiByNim->get($record->nim);
+            $jumlahKonsultasi = (int) ($konsultasiCountByNim->get($record->nim) ?? 0);
+
+            return [
+                'id' => $idx + 1,
+                'code' => $record->toCode(),
+                'nim' => $record->nim,
+                'nama_mahasiswa' => optional($record->mahasiswa)->nama_mahasiswa,
+                'code_dosen' => $record->dosen?->toCode(),
+                'nama_dosen' => optional($record->dosen)->nama_dosen,
+                'code_dosen_perwakilan' => $record->dosenPerwakilan?->toCode(),
+                'nama_dosen_perwakilan' => optional($record->dosenPerwakilan)->nama_dosen,
+                'code_krs' => $krs?->toCode(),
+                'code_validasi_krs' => $validasi?->toCode(),
+                'status_krs' => $validasi?->status_krs ?? 'N',
+                'jumlah_konsultasi' => $jumlahKonsultasi,
+                'bisa_validasi_krs' => $jumlahKonsultasi >= 1,
+            ];
+        })->values()->toArray();
 
         $data = [
             'code_dosen' => optional(Dosen::find($kode_dosen))->toCode(),
             'semester' => $semester,
-            'perwalian' => $this->mapPerwalianCollection($perwalian),
+            'perwalian' => $items,
         ];
 
         return ApiResponse::success($data, 'Daftar perwalian retrieved successfully.');
@@ -505,58 +560,82 @@ class ServicePerwalian
             return ApiResponse::notFound('Mahasiswa tidak ditemukan');
         }
 
-        $isPembimbing = Perwalian::where('nim', $payload['nim'])
-            ->where(function ($q) use ($payload) {
-                $q->where('kode_dosen', $payload['kode_dosen_validator'])
-                    ->orWhere('kode_dosen_perwakilan', $payload['kode_dosen_validator']);
-            })
-            ->exists();
-
-        if (! $isPembimbing) {
+        if (! $this->isPembimbing($payload['nim'], (int) $payload['kode_dosen_validator'])) {
             return ApiResponse::error('Anda bukan pembimbing mahasiswa ini.', 403);
         }
 
+        $activeTA = TahunAkademik::active()->first();
+
+        // Syarat wajib: minimal 1 konsultasi KRS pada tahun akademik aktif sebelum validasi 'A' diaktifkan
+        if ($payload['status_krs'] === 'A') {
+            if (! $activeTA) {
+                return ApiResponse::error('Tahun akademik aktif tidak ditemukan.', 422);
+            }
+
+            $hasKonsultasi = PerwalianKonsultasiKrs::where('nim', $payload['nim'])
+                ->where('kode_tahun_akademik', $activeTA->kode_tahun_akademik)
+                ->exists();
+
+            if (! $hasKonsultasi) {
+                return ApiResponse::error(
+                    'Mahasiswa belum memiliki catatan konsultasi KRS pada semester ini. Minimal 1 kali konsultasi diperlukan sebelum validasi KRS.',
+                    422
+                );
+            }
+        }
+
         $existing = PerwalianKrsValidasi::where('nim', $payload['nim'])
-            ->where('kode_dosen_validator', $payload['kode_dosen_validator'])
+            ->latest('kode_perwalian_krs_validasi')
             ->first();
 
-        if ($existing) {
-            return ApiResponse::error('Dosen ini sudah melakukan validasi KRS untuk mahasiswa ini.', 409);
+        if ($existing && $existing->status_krs === 'A' && $payload['status_krs'] === 'A') {
+            return ApiResponse::error('KRS mahasiswa ini sudah divalidasi.', 409);
         }
 
         $catatan = $payload['catatan'] ?? null;
 
-        $validasi = PerwalianKrsValidasi::create([
-            'nim' => $payload['nim'],
-            'kode_dosen_validator' => $payload['kode_dosen_validator'],
-            'status_krs' => $payload['status_krs'],
-            'catatan' => $catatan,
-        ]);
+        if ($existing) {
+            $existing->update([
+                'kode_dosen_validator' => $payload['kode_dosen_validator'],
+                'status_krs' => $payload['status_krs'],
+                'catatan' => $catatan,
+            ]);
+            $validasi = $existing->refresh();
+        } else {
+            $validasi = PerwalianKrsValidasi::create([
+                'nim' => $payload['nim'],
+                'kode_dosen_validator' => $payload['kode_dosen_validator'],
+                'status_krs' => $payload['status_krs'],
+                'catatan' => $catatan,
+            ]);
+        }
 
-        // Jika status A, buat KhsDetail untuk setiap krs_detail
-        if ($payload['status_krs'] === 'A') {
-            $activeTA = TahunAkademik::active()->first();
+        // Jika status A, buat KhsDetail untuk setiap krs_detail yang belum memiliki KhsDetail
+        if ($payload['status_krs'] === 'A' && $activeTA) {
+            $krs = Krs::where('nim', $payload['nim'])
+                ->where('kode_tahun_akademik', $activeTA->kode_tahun_akademik)
+                ->first();
 
-            if ($activeTA) {
-                $krs = Krs::where('nim', $payload['nim'])
-                    ->where('kode_tahun_akademik', $activeTA->kode_tahun_akademik)
-                    ->first();
+            if ($krs) {
+                $krsDetails = KrsDetail::where('kode_krs', $krs->kode_krs)->get();
+                $existingDetailIds = KhsDetail::whereIn('kode_krs_detail', $krsDetails->pluck('kode_krs_detail'))
+                    ->pluck('kode_krs_detail')
+                    ->flip();
 
-                if ($krs) {
-                    $krsDetails = KrsDetail::where('kode_krs', $krs->kode_krs)->get();
-
-                    $insertData = [];
-                    foreach ($krsDetails as $detail) {
-                        $insertData[] = [
-                            'kode_krs_detail' => $detail->kode_krs_detail,
-                            'created_at' => now(),
-                            'updated_at' => now(),
-                        ];
+                $insertData = [];
+                foreach ($krsDetails as $detail) {
+                    if ($existingDetailIds->has($detail->kode_krs_detail)) {
+                        continue;
                     }
+                    $insertData[] = [
+                        'kode_krs_detail' => $detail->kode_krs_detail,
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ];
+                }
 
-                    if (! empty($insertData)) {
-                        KhsDetail::insert($insertData);
-                    }
+                if (! empty($insertData)) {
+                    KhsDetail::insert($insertData);
                 }
             }
         }
@@ -568,6 +647,168 @@ class ServicePerwalian
             'status_krs' => $validasi->status_krs,
             'catatan' => $validasi->catatan,
         ], 'Validasi KRS berhasil disimpan.', 201);
+    }
+
+    public function getKonsultasiKrs(int $kodeDosen, ?string $nim = null, ?int $kodeTahunAkademik = null): JsonResponse
+    {
+        if ($nim !== null && ! $this->isPembimbing($nim, $kodeDosen)) {
+            return ApiResponse::error('Anda bukan pembimbing mahasiswa ini.', 403);
+        }
+
+        $targetTaId = $kodeTahunAkademik ?? TahunAkademik::active()->value('kode_tahun_akademik');
+
+        $query = PerwalianKonsultasiKrs::with(['mahasiswa', 'dosen', 'tahunAkademik'])
+            ->whereHas('mahasiswa', function ($q) use ($kodeDosen) {
+                $q->whereIn('nim', function ($sub) use ($kodeDosen) {
+                    $sub->select('nim')
+                        ->from('perwalian')
+                        ->where('kode_dosen', $kodeDosen)
+                        ->orWhere('kode_dosen_perwakilan', $kodeDosen);
+                });
+            })
+            ->when($nim, fn ($q) => $q->where('nim', $nim))
+            ->when($targetTaId, fn ($q) => $q->where('kode_tahun_akademik', $targetTaId))
+            ->orderByDesc('tanggal_konsultasi')
+            ->orderByDesc('kode_konsultasi_krs');
+
+        $records = $query->get();
+
+        $data = [
+            'jumlah_konsultasi' => $records->count(),
+            'bisa_validasi_krs' => $records->isNotEmpty(),
+            'konsultasi' => $records->map(function ($item, $idx) {
+                return [
+                    'id' => $idx + 1,
+                    'code' => $item->toCode(),
+                    'nim' => $item->nim,
+                    'nama_mahasiswa' => optional($item->mahasiswa)->nama_mahasiswa,
+                    'code_dosen' => $item->dosen?->toCode(),
+                    'nama_dosen' => optional($item->dosen)->nama_dosen,
+                    'code_tahun_akademik' => $item->tahunAkademik?->toCode(),
+                    'tahun_akademik' => optional($item->tahunAkademik)->tahun_akademik,
+                    'semester' => $item->semester,
+                    'tanggal_konsultasi' => $item->tanggal_konsultasi?->format('Y-m-d'),
+                    'topik' => $item->topik,
+                    'catatan' => $item->catatan,
+                ];
+            })->values()->toArray(),
+        ];
+
+        return ApiResponse::success($data, 'Daftar konsultasi KRS berhasil diambil.');
+    }
+
+    public function storeKonsultasiKrs(array $payload): JsonResponse
+    {
+        $mahasiswa = Mahasiswa::find($payload['nim']);
+        if (! $mahasiswa) {
+            return ApiResponse::notFound('Mahasiswa tidak ditemukan');
+        }
+
+        if (! $this->isPembimbing($payload['nim'], (int) $payload['kode_dosen'])) {
+            return ApiResponse::error('Anda bukan pembimbing mahasiswa ini.', 403);
+        }
+
+        $ta = isset($payload['kode_tahun_akademik'])
+            ? TahunAkademik::find($payload['kode_tahun_akademik'])
+            : TahunAkademik::active()->first();
+
+        if (! $ta) {
+            return ApiResponse::error('Tahun akademik aktif tidak ditemukan.', 422);
+        }
+
+        $semester = $payload['semester']
+            ?? (int) (Krs::where('nim', $payload['nim'])
+                ->where('kode_tahun_akademik', $ta->kode_tahun_akademik)
+                ->value('semester') ?? (new ServiceSemester)->hitung($payload['nim'], $ta));
+
+        $konsultasi = PerwalianKonsultasiKrs::create([
+            'nim' => $payload['nim'],
+            'kode_dosen' => $payload['kode_dosen'],
+            'kode_tahun_akademik' => $ta->kode_tahun_akademik,
+            'semester' => $semester,
+            'tanggal_konsultasi' => $payload['tanggal_konsultasi'] ?? now()->toDateString(),
+            'topik' => $payload['topik'] ?? null,
+            'catatan' => $payload['catatan'],
+        ]);
+
+        $konsultasi->load(['mahasiswa', 'dosen', 'tahunAkademik']);
+
+        return ApiResponse::success([
+            'code' => $konsultasi->toCode(),
+            'nim' => $konsultasi->nim,
+            'nama_mahasiswa' => optional($konsultasi->mahasiswa)->nama_mahasiswa,
+            'code_dosen' => $konsultasi->dosen?->toCode(),
+            'nama_dosen' => optional($konsultasi->dosen)->nama_dosen,
+            'code_tahun_akademik' => $konsultasi->tahunAkademik?->toCode(),
+            'semester' => $konsultasi->semester,
+            'tanggal_konsultasi' => $konsultasi->tanggal_konsultasi?->format('Y-m-d'),
+            'topik' => $konsultasi->topik,
+            'catatan' => $konsultasi->catatan,
+            'bisa_validasi_krs' => true,
+        ], 'Konsultasi KRS berhasil dicatat.', 201);
+    }
+
+    public function updateKonsultasiKrs(int $kodeKonsultasi, int $kodeDosen, array $payload): JsonResponse
+    {
+        $konsultasi = PerwalianKonsultasiKrs::find($kodeKonsultasi);
+        if (! $konsultasi) {
+            return ApiResponse::notFound('Catatan konsultasi KRS tidak ditemukan.');
+        }
+
+        if (! $this->isPembimbing($konsultasi->nim, $kodeDosen)) {
+            return ApiResponse::error('Anda bukan pembimbing mahasiswa ini.', 403);
+        }
+
+        $konsultasi->update(array_filter([
+            'tanggal_konsultasi' => $payload['tanggal_konsultasi'] ?? null,
+            'topik' => array_key_exists('topik', $payload) ? $payload['topik'] : null,
+            'catatan' => $payload['catatan'] ?? null,
+        ], fn ($v) => $v !== null));
+
+        $konsultasi->refresh()->load(['mahasiswa', 'dosen', 'tahunAkademik']);
+
+        return ApiResponse::success([
+            'code' => $konsultasi->toCode(),
+            'nim' => $konsultasi->nim,
+            'semester' => $konsultasi->semester,
+            'tanggal_konsultasi' => $konsultasi->tanggal_konsultasi?->format('Y-m-d'),
+            'topik' => $konsultasi->topik,
+            'catatan' => $konsultasi->catatan,
+        ], 'Catatan konsultasi KRS berhasil diperbarui.');
+    }
+
+    public function deleteKonsultasiKrs(int $kodeKonsultasi, int $kodeDosen): JsonResponse
+    {
+        $konsultasi = PerwalianKonsultasiKrs::find($kodeKonsultasi);
+        if (! $konsultasi) {
+            return ApiResponse::notFound('Catatan konsultasi KRS tidak ditemukan.');
+        }
+
+        if (! $this->isPembimbing($konsultasi->nim, $kodeDosen)) {
+            return ApiResponse::error('Anda bukan pembimbing mahasiswa ini.', 403);
+        }
+
+        $totalKonsultasi = PerwalianKonsultasiKrs::where('nim', $konsultasi->nim)
+            ->where('kode_tahun_akademik', $konsultasi->kode_tahun_akademik)
+            ->count();
+
+        $validasiAktif = PerwalianKrsValidasi::where('nim', $konsultasi->nim)
+            ->where('status_krs', 'A')
+            ->exists();
+
+        if ($validasiAktif && $totalKonsultasi <= 1) {
+            return ApiResponse::error(
+                'Tidak dapat menghapus satu-satunya catatan konsultasi karena KRS mahasiswa sudah divalidasi.',
+                422
+            );
+        }
+
+        $code = $konsultasi->toCode();
+        $konsultasi->delete();
+
+        return ApiResponse::success([
+            'code' => $code,
+        ], 'Catatan konsultasi KRS berhasil dihapus.');
     }
 
     public function revisiValidasiKrs(array $payload): JsonResponse
