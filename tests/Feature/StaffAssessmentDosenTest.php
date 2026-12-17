@@ -451,4 +451,107 @@ class StaffAssessmentDosenTest extends TestCase
             ->assertJsonPath('data.exists', false)
             ->assertJsonPath('data.action_needed', 'check_kelas_code');
     }
+
+    public function test_staff_can_delete_empty_assessment_dosen_via_id_and_code_kelas(): void
+    {
+        // 1. Delete via assessment_dosen_id pada alias /api/staff/assessment-dosen/{id}
+        $res1 = $this->actingAs($this->staff, 'staff_web')
+            ->deleteJson('/api/staff/assessment-dosen/' . $this->assessment->id);
+
+        $res1->assertStatus(200)
+            ->assertJsonPath('status', true)
+            ->assertJsonPath('data.assessment_dosen_id', $this->assessment->id);
+
+        $this->assertDatabaseMissing('assessment_dosen', [
+            'id' => $this->assessment->id,
+        ]);
+
+        // 2. Buat ulang, lalu delete via code_kelas pada /api/staff/assessment/dosen/{code_kelas}
+        $newAssessment = AssessmentDosen::create([
+            'template_id' => $this->template->id,
+            'kelas_id'    => $this->kelas->kelas_id,
+            'status'      => 'aktif',
+        ]);
+
+        $res2 = $this->actingAs($this->staff, 'staff_web')
+            ->deleteJson('/api/staff/assessment/dosen/' . $this->kelas->toCode());
+
+        $res2->assertStatus(200)
+            ->assertJsonPath('status', true)
+            ->assertJsonPath('data.assessment_dosen_id', $newAssessment->id);
+
+        $this->assertDatabaseMissing('assessment_dosen', [
+            'id' => $newAssessment->id,
+        ]);
+    }
+
+    public function test_staff_cannot_delete_assessment_dosen_when_node_validation_exists(): void
+    {
+        $mhs = TestDataHelper::createMahasiswa(['nim' => '2401010001']);
+
+        \App\Models\AssessmentNodeValidation::create([
+            'assessment_dosen_id' => $this->assessment->id,
+            'node_key'            => 'cbt',
+            'nim'                 => $mhs->nim,
+            'status'              => 'proses',
+        ]);
+
+        $res = $this->actingAs($this->staff, 'staff_web')
+            ->deleteJson('/api/staff/assessment-dosen/' . $this->assessment->id);
+
+        $res->assertStatus(422)
+            ->assertJsonPath('status', false);
+
+        $this->assertDatabaseHas('assessment_dosen', [
+            'id' => $this->assessment->id,
+        ]);
+    }
+
+    public function test_staff_cannot_delete_assessment_dosen_when_student_score_exists(): void
+    {
+        $mhs = TestDataHelper::createMahasiswa(['nim' => '2401010002']);
+
+        $krs = \App\Models\Krs::create([
+            'nim'                 => $mhs->nim,
+            'kode_tahun_akademik' => $this->kelas->kode_tahun_akademik,
+            'semester'            => 1,
+        ]);
+
+        $krsDetail = \App\Models\KrsDetail::create([
+            'kode_krs_detail' => 1001,
+            'kode_krs'        => $krs->kode_krs,
+            'id_matakuliah'   => $this->kelas->id_matakuliah,
+        ]);
+
+        \App\Models\KelasMahasiswa::create([
+            'kelas_id'        => $this->kelas->kelas_id,
+            'kode_krs_detail' => $krsDetail->kode_krs_detail,
+        ]);
+
+        \App\Models\StudentScore::create([
+            'template_id' => $this->template->id,
+            'nim'         => $mhs->nim,
+            'node_key'    => 'cbt_mcq',
+            'score'       => 85.00,
+        ]);
+
+        $res = $this->actingAs($this->staff, 'staff_web')
+            ->deleteJson('/api/staff/assessment-dosen/' . $this->assessment->id);
+
+        $res->assertStatus(422)
+            ->assertJsonPath('status', false);
+
+        $this->assertDatabaseHas('assessment_dosen', [
+            'id' => $this->assessment->id,
+        ]);
+    }
+
+    public function test_delete_non_existent_assessment_dosen_returns_404(): void
+    {
+        $res = $this->actingAs($this->staff, 'staff_web')
+            ->deleteJson('/api/staff/assessment-dosen/999999');
+
+        $res->assertStatus(404)
+            ->assertJsonPath('status', false);
+    }
 }

@@ -137,6 +137,91 @@ class ServiceAssessmentDosen
     }
 
     /**
+     * Hapus AssessmentDosen (hanya diizinkan jika masih kosong: belum ada inputan nilai maupun validasi).
+     */
+    public function deleteAssessment(?int $assessmentDosenId, ?string $codeKelas = null): JsonResponse
+    {
+        $assessment = null;
+
+        if ($assessmentDosenId !== null) {
+            $assessment = AssessmentDosen::find($assessmentDosenId);
+        } elseif ($codeKelas !== null) {
+            $kelas = Kelas::findByCode($codeKelas);
+            if (! $kelas) {
+                return ApiResponse::notFound('Kelas tidak ditemukan.');
+            }
+
+            $assessment = AssessmentDosen::where('kelas_id', $kelas->kelas_id)
+                ->orderByDesc('id')
+                ->first();
+        }
+
+        if (! $assessment) {
+            return ApiResponse::notFound('AssessmentDosen tidak ditemukan.');
+        }
+
+        $nims = KelasMahasiswa::where('kelas_id', $assessment->kelas_id)
+            ->with('krsDetail.krs')
+            ->get()
+            ->pluck('krsDetail.krs.nim')
+            ->filter()
+            ->unique()
+            ->values();
+
+        $reasons = [];
+
+        if ($nims->isNotEmpty()) {
+            $hasScores = StudentScore::where('template_id', $assessment->template_id)
+                ->whereIn('nim', $nims)
+                ->whereNotNull('score')
+                ->exists();
+
+            if ($hasScores) {
+                $reasons[] = 'inputan nilai mahasiswa';
+            }
+
+            $hasFinalValidations = ValidationStudentScore::where('template_id', $assessment->template_id)
+                ->whereIn('nim', $nims)
+                ->exists();
+
+            if ($hasFinalValidations) {
+                $reasons[] = 'validasi skor akhir';
+            }
+        }
+
+        $hasNodeValidations = AssessmentNodeValidation::where('assessment_dosen_id', $assessment->id)
+            ->where('status', '!=', 'belum_input')
+            ->exists();
+
+        if ($hasNodeValidations) {
+            $reasons[] = 'riwayat validasi/revisi node';
+        }
+
+        if (! empty($reasons)) {
+            return ApiResponse::error(
+                'Peringatan: AssessmentDosen tidak dapat dihapus karena sudah memiliki ' . implode(', ', $reasons) . '. Hanya dapat dihapus jika masih kosong.',
+                422,
+                [
+                    'assessment_dosen_id' => $assessment->id,
+                    'blocked_reasons'     => $reasons,
+                ]
+            );
+        }
+
+        $deletedId = $assessment->id;
+
+        DB::transaction(function () use ($assessment): void {
+            $assessment->assignments()->delete();
+            $assessment->nodeValidations()->delete();
+            $assessment->delete();
+        });
+
+        return ApiResponse::success([
+            'assessment_dosen_id' => $deletedId,
+        ], 'AssessmentDosen berhasil dihapus.');
+    }
+
+    /**
      * Cek kesiapan assessment kelas (apakah kelas ada, template ada, dan assessment_dosen sudah dibuat).
      * Mengembalikan HTTP 200 dengan payload status lengkap agar aman dari intercept Nginx 404.
      */

@@ -421,6 +421,16 @@ class JadwalDocsSeeder extends Seeder
                     'response_example' => "{\n    \"status\": true,\n    \"message\": \"Dosen berhasil ditugaskan ke node.\",\n    \"data\": [\n        {\n            \"id\": 1,\n            \"node_key\": \"komponen_1\",\n            \"kode_dosen\": 434,\n            \"nama_dosen\": \"dr. Evan Christian Sumarno, M.Biomed\"\n        }\n    ]\n}",
                     'sort_order' => 4,
                 ],
+                [
+                    'title' => 'Hapus AssessmentDosen (Hanya Jika Kosong)',
+                    'description' => 'Menghapus instance AssessmentDosen beserta daftar penugasan dosen (`assignments`). Penghapusan hanya diizinkan jika data masih kosong: akan ditolak dengan peringatan HTTP `422` (`blocked_reasons`) apabila sudah ada inputan nilai mahasiswa (`StudentScore`), validasi skor akhir (`ValidationStudentScore`), atau riwayat validasi/revisi node (`AssessmentNodeValidation`). Mendukung penghapusan via path parameter `/{code}` (berupa `assessment_dosen_id` atau `code_kelas`), body/query `assessment_dosen_id` / `code_kelas`, serta alias URL `/api/staff/assessment-dosen/{code}`.',
+                    'method' => 'DELETE',
+                    'url' => '/api/staff/assessment/dosen/{code}',
+                    'headers' => "Accept: application/json\nCookie: laravel-session",
+                    'body' => "{\n    \"assessment_dosen_id\": \"2|optional|integer\",\n    \"code_kelas\": \"{code_kelas}|optional|string\"\n}",
+                    'response_example' => "{\n    \"status\": true,\n    \"message\": \"AssessmentDosen berhasil dihapus.\",\n    \"data\": {\n        \"assessment_dosen_id\": 2\n    }\n}",
+                    'sort_order' => 5,
+                ],
             ];
 
             foreach ($endpointsAssessmentSetup as $ep) {

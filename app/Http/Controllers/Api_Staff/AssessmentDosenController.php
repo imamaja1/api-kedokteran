@@ -90,6 +90,44 @@ class AssessmentDosenController extends Controller
     }
 
     /**
+     * DELETE /api/staff/assessment/dosen/{code?}
+     * DELETE /api/staff/assessment-dosen/{code?}
+     */
+    public function destroy(Request $request, ?string $code = null): JsonResponse
+    {
+        if ($code !== null && $code !== '') {
+            if (ctype_digit($code) && ! $request->filled('assessment_dosen_id')) {
+                $request->merge(['assessment_dosen_id' => (int) $code]);
+            } elseif (! $request->filled('code_kelas')) {
+                $request->merge(['code_kelas' => $code]);
+            }
+        }
+
+        if (! $request->filled('assessment_dosen_id')) {
+            $assessmentId = $request->input('assessmentDosenId')
+                ?? $request->input('assessment_id')
+                ?? $request->input('assessmentId')
+                ?? $request->input('id');
+
+            if ($assessmentId !== null && $assessmentId !== '') {
+                $request->merge(['assessment_dosen_id' => (int) $assessmentId]);
+            }
+        }
+
+        $this->ensureCodeKelasInput($request);
+
+        $validated = $request->validate([
+            'assessment_dosen_id' => 'nullable|integer|required_without:code_kelas',
+            'code_kelas'          => 'nullable|string|required_without:assessment_dosen_id',
+        ]);
+
+        return $this->service->deleteAssessment(
+            isset($validated['assessment_dosen_id']) ? (int) $validated['assessment_dosen_id'] : null,
+            $validated['code_kelas'] ?? null
+        );
+    }
+
+    /**
      * Normalisasi payload assign dosen (mendukung camelCase & resolusi via code_kelas)
      */
     private function normalizeAssignInput(Request $request): void

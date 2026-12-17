@@ -385,6 +385,7 @@ Route::prefix("api/staff")
                     Route::post("/", [AssessmentDosenController::class, "store"]);
                     Route::put("/assign", [AssessmentDosenController::class, "assignDosen"]);
                     Route::put("/update", [AssessmentDosenController::class, "assignDosen"]);
+                    Route::delete("/{code?}", [AssessmentDosenController::class, "destroy"]);
                 });
             });
 
@@ -403,6 +404,7 @@ Route::prefix("api/staff")
                 Route::post("/", [AssessmentDosenController::class, "store"]);
                 Route::put("/assign", [AssessmentDosenController::class, "assignDosen"]);
                 Route::put("/update", [AssessmentDosenController::class, "assignDosen"]);
+                Route::delete("/{code?}", [AssessmentDosenController::class, "destroy"]);
             });
 
 
