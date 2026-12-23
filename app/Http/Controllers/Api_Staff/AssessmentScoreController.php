@@ -8,9 +8,11 @@ use App\Models\AssessmentTemplate;
 use App\Models\Mahasiswa;
 use App\Models\StudentScore;
 use App\Service\Assessment\ScoreCalculationService;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Validation\ValidationException;
 
 class AssessmentScoreController extends Controller
 {
@@ -135,6 +137,43 @@ class AssessmentScoreController extends Controller
             return ApiResponse::notFound('Template or student not found');
         } catch (\Exception $e) {
             return ApiResponse::serverError('Error: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * DELETE /staff/assessment/scores
+     */
+    public function destroy(Request $request): JsonResponse
+    {
+        try {
+            $validated = $request->validate([
+                'code_template' => 'required|string',
+                'code' => 'required|string',
+                'node_key' => 'required|string',
+            ]);
+
+            $templateId = Crypt::decryptString($validated['code_template']);
+            $nim = Crypt::decryptString($validated['code']);
+
+            $score = StudentScore::where('template_id', $templateId)
+                ->where('nim', $nim)
+                ->where('node_key', $validated['node_key'])
+                ->first();
+
+            if (! $score) {
+                return ApiResponse::notFound('Score tidak ditemukan.');
+            }
+
+            $score->delete();
+
+            return ApiResponse::success(null, 'Score berhasil dihapus.');
+        } catch (DecryptException) {
+            return ApiResponse::validation(['code' => ['Format kode tidak valid.']]);
+        } catch (ValidationException $e) {
+            throw $e;
+        } catch (\Exception $e) {
+            report($e);
+            return ApiResponse::error('Terjadi kesalahan saat menghapus score. Silakan coba lagi.', 500);
         }
     }
 }

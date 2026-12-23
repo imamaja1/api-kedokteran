@@ -328,6 +328,10 @@ Route::prefix("api/staff")
                         AssessmentTemplateController::class,
                         "update",
                     ]);
+                    Route::delete("/{code?}", [
+                        AssessmentTemplateController::class,
+                        "destroy",
+                    ]);
                 });
 
                 // Scores
@@ -335,6 +339,10 @@ Route::prefix("api/staff")
                     Route::post("/", [
                         AssessmentScoreController::class,
                         "store",
+                    ]);
+                    Route::delete("/", [
+                        AssessmentScoreController::class,
+                        "destroy",
                     ]);
                 });
 

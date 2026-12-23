@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api_Staff;
 
 use App\Http\Controllers\Controller;
 use App\Http\Responses\ApiResponse;
+use App\Models\AssessmentDosen;
 use App\Models\AssessmentTemplate;
 use App\Models\KurikulumAngkatan;
 use App\Models\Matakuliah;
@@ -14,6 +15,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class AssessmentTemplateController extends Controller
@@ -261,6 +263,62 @@ class AssessmentTemplateController extends Controller
         } catch (\Exception $e) {
             report($e);
             return ApiResponse::error('Terjadi kesalahan saat memperbarui template. Silakan coba lagi.', 500);
+        }
+    }
+
+    /**
+     * DELETE /staff/assessment/templates/{code?}
+     */
+    public function destroy(Request $request, ?string $code = null): JsonResponse
+    {
+        $code = $code ?? $request->input('code');
+        if (! $code) {
+            return ApiResponse::validation(['code' => ['Parameter code wajib diisi.']]);
+        }
+
+        try {
+            $id = Crypt::decryptString($code);
+
+            $template = AssessmentTemplate::find($id);
+
+            if (! $template) {
+                return ApiResponse::notFound('Template tidak ditemukan.');
+            }
+
+            if ($template->studentScores()->exists()) {
+                return ApiResponse::validation(
+                    ['template' => ['Template tidak dapat dihapus karena masih memiliki data nilai mahasiswa.']],
+                    'Template masih digunakan.'
+                );
+            }
+
+            if (AssessmentDosen::where('template_id', $template->id)->exists()) {
+                return ApiResponse::validation(
+                    ['template' => ['Template tidak dapat dihapus karena masih digunakan pada penugasan dosen.']],
+                    'Template masih digunakan.'
+                );
+            }
+
+            DB::transaction(function () use ($template) {
+                $template->update(['is_active' => false]);
+                $template->delete();
+            });
+
+            return ApiResponse::success(null, 'Template berhasil dihapus.');
+        } catch (DecryptException) {
+            return ApiResponse::validation(['code' => ['Format kode tidak valid.']]);
+        } catch (QueryException $e) {
+            if ($e->getCode() === '23000') {
+                return ApiResponse::validation(
+                    ['template' => ['Template tidak dapat dihapus karena masih direferensikan oleh data lain.']],
+                    'Template masih digunakan.'
+                );
+            }
+
+            return ApiResponse::error('Terjadi kesalahan database. Silakan coba lagi.', 500);
+        } catch (\Exception $e) {
+            report($e);
+            return ApiResponse::error('Terjadi kesalahan saat menghapus template. Silakan coba lagi.', 500);
         }
     }
 }
